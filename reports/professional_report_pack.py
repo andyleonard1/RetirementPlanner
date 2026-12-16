@@ -83,7 +83,17 @@ class ProfessionalReportPackPDFReport:
             raise_if_cancelled(cancellation_event, "Report pack export cancelled before publication.")
             with temporary.open("wb") as handle:
                 writer.write(handle)
-            _validate_composed_report_pack(temporary, expected_page_count, section_pages, {\n                "/Title": "Retirement Planner — Professional Report Pack",\n                "/Author": "Retirement Planner",\n                "/Subject": "Consolidated professional retirement reports",\n                "/Creator": f"Retirement Planner {VERSION}",\n            })
+            _validate_composed_report_pack(
+                temporary,
+                expected_page_count,
+                section_pages,
+                {
+                    "/Title": "Retirement Planner — Professional Report Pack",
+                    "/Author": "Retirement Planner",
+                    "/Subject": "Consolidated professional retirement reports",
+                    "/Creator": f"Retirement Planner {VERSION}",
+                },
+            )
             raise_if_cancelled(cancellation_event, "Report pack export cancelled before publication.")
             temporary.replace(target)
         except Exception:
@@ -127,6 +137,7 @@ def _validate_composed_report_pack(
     path: Path,
     expected_page_count: int,
     expected_section_pages: Mapping[str, int],
+    expected_metadata: Mapping[str, str],
 ) -> None:
     """Reject incomplete, unreadable or incorrectly navigable packs before publication."""
     try:
@@ -139,7 +150,16 @@ def _validate_composed_report_pack(
         for page in pages:
             _ = page.mediabox
             _ = page.get_contents()
-        metadata = reader.metadata\n        if metadata is None:\n            raise ValueError("report pack metadata is missing")\n        for key, expected_value in expected_metadata.items():\n            actual_value = metadata.get(key)\n            if actual_value != expected_value:\n                raise ValueError(\n                    f"metadata field {key} is {actual_value!r}, expected {expected_value!r}"\n                )\n        outline = reader.outline
+        metadata = reader.metadata
+        if metadata is None:
+            raise ValueError("report pack metadata is missing")
+        for key, expected_value in expected_metadata.items():
+            actual_value = metadata.get(key)
+            if actual_value != expected_value:
+                raise ValueError(
+                    f"metadata field {key} is {actual_value!r}, expected {expected_value!r}"
+                )
+        outline = reader.outline
         if len(outline) != len(expected_section_pages):
             raise ValueError(
                 f"expected {len(expected_section_pages)} top-level bookmarks, found {len(outline)}"
