@@ -83,7 +83,7 @@ class ProfessionalReportPackPDFReport:
             raise_if_cancelled(cancellation_event, "Report pack export cancelled before publication.")
             with temporary.open("wb") as handle:
                 writer.write(handle)
-            _validate_composed_report_pack(temporary, expected_page_count)
+            _validate_composed_report_pack(temporary, expected_page_count, section_pages)
             raise_if_cancelled(cancellation_event, "Report pack export cancelled before publication.")
             temporary.replace(target)
         except Exception:
@@ -123,8 +123,12 @@ def _validate_report_paths(report_paths: Mapping[str, str | Path]) -> None:
             raise ValueError(f"report source PDF is invalid or unreadable: {path} ({exc})") from exc
 
 
-def _validate_composed_report_pack(path: Path, expected_page_count: int) -> None:
-    """Reject an incomplete or unreadable pack before replacing the published file."""
+def _validate_composed_report_pack(
+    path: Path,
+    expected_page_count: int,
+    expected_section_pages: Mapping[str, int],
+) -> None:
+    """Reject incomplete, unreadable or incorrectly navigable packs before publication."""
     try:
         reader = PdfReader(str(path), strict=True)
         pages = reader.pages
@@ -135,6 +139,22 @@ def _validate_composed_report_pack(path: Path, expected_page_count: int) -> None
         for page in pages:
             _ = page.mediabox
             _ = page.get_contents()
+        outline = reader.outline
+        if len(outline) != len(expected_section_pages):
+            raise ValueError(
+                f"expected {len(expected_section_pages)} top-level bookmarks, found {len(outline)}"
+            )
+        for item, (key, expected_page) in zip(outline, expected_section_pages.items()):
+            if isinstance(item, list):
+                raise ValueError("report section bookmarks must be top-level entries")
+            if getattr(item, "title", None) != REPORT_TITLES[key]:
+                raise ValueError(f"unexpected report section bookmark: {getattr(item, 'title', None)!r}")
+            actual_page = reader.get_destination_page_number(item)
+            if actual_page != expected_page:
+                raise ValueError(
+                    f"bookmark {REPORT_TITLES[key]!r} targets page {actual_page}, "
+                    f"expected page {expected_page}"
+                )
     except Exception as exc:
         raise ValueError(f"composed report pack is invalid or incomplete: {path} ({exc})") from exc
 
