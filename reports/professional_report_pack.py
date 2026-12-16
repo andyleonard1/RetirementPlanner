@@ -75,6 +75,7 @@ class ProfessionalReportPackPDFReport:
         for key in REPORT_ORDER:
             writer.add_outline_item(REPORT_TITLES[key], section_pages[key])
 
+        expected_page_count = len(writer.pages)
         temporary = target.with_name(f".{target.name}.tmp")
         if temporary.exists():
             temporary.unlink()
@@ -82,6 +83,7 @@ class ProfessionalReportPackPDFReport:
             raise_if_cancelled(cancellation_event, "Report pack export cancelled before publication.")
             with temporary.open("wb") as handle:
                 writer.write(handle)
+            _validate_composed_report_pack(temporary, expected_page_count)
             raise_if_cancelled(cancellation_event, "Report pack export cancelled before publication.")
             temporary.replace(target)
         except Exception:
@@ -119,6 +121,22 @@ def _validate_report_paths(report_paths: Mapping[str, str | Path]) -> None:
                 _ = page.get_contents()
         except Exception as exc:
             raise ValueError(f"report source PDF is invalid or unreadable: {path} ({exc})") from exc
+
+
+def _validate_composed_report_pack(path: Path, expected_page_count: int) -> None:
+    """Reject an incomplete or unreadable pack before replacing the published file."""
+    try:
+        reader = PdfReader(str(path), strict=True)
+        pages = reader.pages
+        if len(pages) != expected_page_count:
+            raise ValueError(f"expected {expected_page_count} pages, found {len(pages)}")
+        if not pages:
+            raise ValueError("report pack contains no pages")
+        for page in pages:
+            _ = page.mediabox
+            _ = page.get_contents()
+    except Exception as exc:
+        raise ValueError(f"composed report pack is invalid or incomplete: {path} ({exc})") from exc
 
 
 def _build_cover_pdf(readers: Mapping[str, PdfReader]) -> BytesIO:
