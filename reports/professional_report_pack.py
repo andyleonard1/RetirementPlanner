@@ -230,8 +230,10 @@ def _validate_page_resources(page, page_number: int) -> None:
         for name, value in entries.items():
             try:
                 obj = value.get_object() if hasattr(value, "get_object") else value
-                if category in ("/Font", "/ExtGState", "/ColorSpace", "/Properties") and not hasattr(obj, "items"):
+                if category in ("/Font", "/ExtGState", "/Properties") and not hasattr(obj, "items"):
                     raise ValueError("expected a dictionary")
+                if category == "/ColorSpace" and not (hasattr(obj, "items") or isinstance(obj, (list, tuple)) or str(obj).startswith("/")):
+                    raise ValueError("expected a name, array or dictionary")
                 if category == "/XObject" and not hasattr(obj, "get_data"):
                     raise ValueError("expected a stream")
                 if category in ("/Pattern", "/Shading") and not (hasattr(obj, "items") or hasattr(obj, "get_data")):
