@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from pypdf import PdfReader, PdfWriter
+from pypdf.generic import NameObject, NumberObject
 from reportlab.pdfgen import canvas
 
 from reports.professional_report_pack import (
@@ -78,7 +79,7 @@ class Sprint307ReportPackPageStructureIntegrityTests(unittest.TestCase):
             reader = PdfReader(source)
             writer = PdfWriter()
             writer.append(reader)
-            writer.pages[0].rotate(45)
+            writer.pages[0][NameObject("/Rotate")] = NumberObject(45)
             malformed = root / "malformed.pdf"
             with malformed.open("wb") as handle:
                 writer.write(handle)
