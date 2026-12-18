@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date
+from math import isfinite
 from io import BytesIO
 from pathlib import Path
 from threading import Event
@@ -147,8 +148,8 @@ def _validate_composed_report_pack(
             raise ValueError(f"expected {expected_page_count} pages, found {len(pages)}")
         if not pages:
             raise ValueError("report pack contains no pages")
-        for page in pages:
-            _ = page.mediabox
+        for page_number, page in enumerate(pages):
+            _validate_page_geometry(page, page_number)
             _ = page.get_contents()
         metadata = reader.metadata
         if metadata is None:
@@ -177,6 +178,20 @@ def _validate_composed_report_pack(
                 )
     except Exception as exc:
         raise ValueError(f"composed report pack is invalid or incomplete: {path} ({exc})") from exc
+
+
+def _validate_page_geometry(page, page_number: int) -> None:
+    """Require usable page boxes and a supported quarter-turn rotation."""
+    for box_name, box in (("MediaBox", page.mediabox), ("CropBox", page.cropbox)):
+        coordinates = tuple(float(value) for value in box)
+        if not all(isfinite(value) for value in coordinates):
+            raise ValueError(f"page {page_number} has non-finite {box_name} coordinates")
+        left, bottom, right, top = coordinates
+        if right <= left or top <= bottom:
+            raise ValueError(f"page {page_number} has invalid {box_name} dimensions")
+    rotation = page.rotation
+    if rotation not in (0, 90, 180, 270):
+        raise ValueError(f"page {page_number} has unsupported rotation {rotation!r}")
 
 
 def _build_cover_pdf(readers: Mapping[str, PdfReader]) -> BytesIO:
