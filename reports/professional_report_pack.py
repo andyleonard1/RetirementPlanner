@@ -127,9 +127,9 @@ def _validate_report_paths(report_paths: Mapping[str, str | Path]) -> None:
             pages = reader.pages
             if not pages:
                 raise ValueError("PDF contains no pages")
-            for page in pages:
+            for page_number, page in enumerate(pages):
                 _ = page.mediabox
-                _validate_page_content(page, pages.index(page))
+                _validate_page_content(page, page_number)
         except Exception as exc:
             raise ValueError(f"report source PDF is invalid or unreadable: {path} ({exc})") from exc
 
