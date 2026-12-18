@@ -129,7 +129,7 @@ def _validate_report_paths(report_paths: Mapping[str, str | Path]) -> None:
                 raise ValueError("PDF contains no pages")
             for page in pages:
                 _ = page.mediabox
-                _ = page.get_contents()
+                _validate_page_content(page, pages.index(page))
         except Exception as exc:
             raise ValueError(f"report source PDF is invalid or unreadable: {path} ({exc})") from exc
 
@@ -150,7 +150,7 @@ def _validate_composed_report_pack(
             raise ValueError("report pack contains no pages")
         for page_number, page in enumerate(pages):
             _validate_page_geometry(page, page_number)
-            _ = page.get_contents()
+            _validate_page_content(page, page_number)
         metadata = reader.metadata
         if metadata is None:
             raise ValueError("report pack metadata is missing")
@@ -178,6 +178,20 @@ def _validate_composed_report_pack(
                 )
     except Exception as exc:
         raise ValueError(f"composed report pack is invalid or incomplete: {path} ({exc})") from exc
+
+
+
+def _validate_page_content(page, page_number: int) -> None:
+    """Require each page to contain a decodable, non-empty PDF content stream."""
+    contents = page.get_contents()
+    if contents is None:
+        raise ValueError(f"page {page_number} has no content stream")
+    data = contents.get_data()
+    if not isinstance(data, bytes) or not data.strip():
+        raise ValueError(f"page {page_number} has an empty content stream")
+    operations = contents.operations
+    if not operations:
+        raise ValueError(f"page {page_number} has no content operations")
 
 
 def _validate_page_geometry(page, page_number: int) -> None:
