@@ -130,6 +130,7 @@ def _validate_report_paths(report_paths: Mapping[str, str | Path]) -> None:
             for page_number, page in enumerate(pages):
                 _ = page.mediabox
                 _validate_page_content(page, page_number)
+                _validate_page_resources(page, page_number)
         except Exception as exc:
             raise ValueError(f"report source PDF is invalid or unreadable: {path} ({exc})") from exc
 
@@ -151,6 +152,7 @@ def _validate_composed_report_pack(
         for page_number, page in enumerate(pages):
             _validate_page_geometry(page, page_number)
             _validate_page_content(page, page_number)
+            _validate_page_resources(page, page_number)
         metadata = reader.metadata
         if metadata is None:
             raise ValueError("report pack metadata is missing")
@@ -192,6 +194,75 @@ def _validate_page_content(page, page_number: int) -> None:
     operations = contents.operations
     if not operations:
         raise ValueError(f"page {page_number} has no content operations")
+
+
+
+def _validate_page_resources(page, page_number: int) -> None:
+    """Validate page resource dictionaries and resolve resources used by operators."""
+    resources = page.get("/Resources")
+    if resources is None:
+        raise ValueError(f"page {page_number} has no resource dictionary")
+    if hasattr(resources, "get_object"):
+        resources = resources.get_object()
+    if not hasattr(resources, "items"):
+        raise ValueError(f"page {page_number} has an invalid resource dictionary")
+
+    categories = {
+        "/Font": "font",
+        "/XObject": "XObject",
+        "/ExtGState": "graphics state",
+        "/ColorSpace": "color space",
+        "/Pattern": "pattern",
+        "/Shading": "shading",
+        "/Properties": "property",
+    }
+    resolved = {}
+    for category, label in categories.items():
+        entries = resources.get(category)
+        if entries is None:
+            resolved[category] = {}
+            continue
+        if hasattr(entries, "get_object"):
+            entries = entries.get_object()
+        if not hasattr(entries, "items"):
+            raise ValueError(f"page {page_number} has an invalid {label} resource dictionary")
+        resolved[category] = entries
+        for name, value in entries.items():
+            try:
+                obj = value.get_object() if hasattr(value, "get_object") else value
+                if category in ("/Font", "/ExtGState", "/ColorSpace", "/Properties") and not hasattr(obj, "items"):
+                    raise ValueError("expected a dictionary")
+                if category == "/XObject" and not hasattr(obj, "get_data"):
+                    raise ValueError("expected a stream")
+                if category in ("/Pattern", "/Shading") and not (hasattr(obj, "items") or hasattr(obj, "get_data")):
+                    raise ValueError("expected a dictionary or stream")
+                if category == "/Font" and obj.get("/Type") not in (None, "/Font"):
+                    raise ValueError("unexpected font type")
+                if category == "/XObject" and obj.get("/Subtype") not in ("/Image", "/Form"):
+                    raise ValueError("unsupported XObject subtype")
+            except Exception as exc:
+                raise ValueError(f"page {page_number} has an invalid {label} resource {name}: {exc}") from exc
+
+    contents = page.get_contents()
+    if contents is None:
+        return
+    for operands, operator in contents.operations:
+        required = {
+            b"Tf": ("/Font", 0, "font"),
+            b"Do": ("/XObject", 0, "XObject"),
+            b"gs": ("/ExtGState", 0, "graphics state"),
+            b"CS": ("/ColorSpace", 0, "color space"),
+            b"cs": ("/ColorSpace", 0, "color space"),
+            b"sh": ("/Shading", 0, "shading"),
+        }.get(operator)
+        if required is None:
+            continue
+        category, index, label = required
+        if len(operands) <= index:
+            raise ValueError(f"page {page_number} has a malformed {label} operator")
+        name = operands[index]
+        if name not in resolved[category]:
+            raise ValueError(f"page {page_number} references missing {label} resource {name}")
 
 
 def _validate_page_geometry(page, page_number: int) -> None:
